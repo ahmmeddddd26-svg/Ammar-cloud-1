@@ -1,0 +1,6 @@
+{
+  "appId": "com.ammarcloud.mobile",
+  "appName": "Ammar Cloud",
+  "webDir": "dist",
+  "server": { "androidScheme": "https" }
+}
