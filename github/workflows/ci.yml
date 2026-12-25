@@ -1,0 +1,124 @@
+
+name: Ammar Cloud CI
+
+on:
+  push:
+    branches: ["main", "master"]
+    paths:
+      - "**/*.ps1"
+      - "**/*.bat"
+      - "public/**"
+      - ".github/workflows/**"
+
+  pull_request:
+    branches: ["main", "master"]
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate Windows project
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check required project files
+        shell: pwsh
+        run: |
+          $required = @(
+            "server.ps1",
+            "chat.ps1",
+            "Start-Ammar-Cloud.bat",
+            "Install-AutoStart.ps1",
+            "Install-FFmpeg.ps1",
+            "public/index.html",
+            "public/login.html",
+            "public/app.html",
+            "public/assets/shared.js",
+            "public/assets/chat.js",
+            "public/assets/shared.css",
+            "public/assets/chat.css"
+          )
+
+          $missing = @($required | Where-Object {
+            -not (Test-Path -LiteralPath $_ -PathType Leaf)
+          })
+
+          if ($missing.Count -gt 0) {
+            Write-Error ("Missing required files:`n - " + ($missing -join "`n - "))
+            exit 1
+          }
+
+          Write-Host "All required Ammar Cloud files are present."
+
+      - name: Parse PowerShell scripts
+        shell: pwsh
+        run: |
+          $scripts = @(Get-ChildItem -Path . -Recurse -File -Filter "*.ps1" |
+            Where-Object { $_.FullName -notmatch '[\\/]\.git[\\/]' })
+
+          if ($scripts.Count -eq 0) {
+            Write-Error "No PowerShell scripts were found."
+            exit 1
+          }
+
+          $failed = $false
+
+          foreach ($script in $scripts) {
+            $tokens = $null
+            $errors = $null
+
+            [System.Management.Automation.Language.Parser]::ParseFile(
+              $script.FullName,
+              [ref]$tokens,
+              [ref]$errors
+            ) | Out-Null
+
+            if ($errors.Count -gt 0) {
+              $failed = $true
+              Write-Host "::error file=$($script.FullName)::PowerShell syntax errors found"
+
+              $errors | ForEach-Object {
+                Write-Host ("Line {0}: {1}" -f $_.Extent.StartLineNumber, $_.Message)
+              }
+            }
+            else {
+              Write-Host "PASS: $($script.FullName)"
+            }
+          }
+
+          if ($failed) {
+            throw "One or more PowerShell scripts contain syntax errors."
+          }
+
+      - name: Check web assets are not empty
+        shell: pwsh
+        run: |
+          $assets = @(
+            "public/index.html",
+            "public/login.html",
+            "public/app.html",
+            "public/assets/shared.js",
+            "public/assets/chat.js",
+            "public/assets/shared.css",
+            "public/assets/chat.css"
+          )
+
+          foreach ($asset in $assets) {
+            if ((Get-Item -LiteralPath $asset).Length -eq 0) {
+              throw "Empty web asset: $asset"
+            }
+
+            Write-Host "PASS: $asset"
+          }
+
+      - name: CI summary
+        shell: pwsh
+        run: |
+          Write-Host "Ammar Cloud validation completed successfully."
+          Write-Host "This workflow validates source files only."
